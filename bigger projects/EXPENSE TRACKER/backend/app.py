@@ -1,19 +1,37 @@
+import secrets
 import os
+from flask_mail import Mail, Message
+from datetime import datetime, timedelta, timezone
+from werkzeug.security import generate_password_hash, check_password_hash
 import math
 
 from flask import Flask, jsonify, request, session
-from flask_cors import CORS #pyright: ignore[reportMissingModuleSource]
+from flask_cors import CORS 
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 from werkzeug.security import generate_password_hash, check_password_hash
 from functools import wraps
+from dotenv import load_dotenv
+load_dotenv()
 
 from config import Config
 from extensions import db
 import models
 
-
 app = Flask(__name__)
+app.config.from_object(Config)
+
+app.config.update(
+    MAIL_SERVER=os.getenv("MAIL_SERVER", "smtp.gmail.com"),
+    MAIL_PORT=int(os.getenv("MAIL_PORT", 587)),
+    MAIL_USE_TLS=os.getenv("MAIL_USE_TLS", "True").lower() == "true",
+    MAIL_USE_SSL=False,
+    MAIL_USERNAME=os.getenv("MAIL_USERNAME"),
+    MAIL_PASSWORD=os.getenv("MAIL_PASSWORD"),
+    MAIL_DEFAULT_SENDER=os.getenv("MAIL_DEFAULT_SENDER") or os.getenv("MAIL_USERNAME")
+)
+
+mail = Mail(app)
 
 frontend_origin = os.getenv(
     "FRONTEND_ORIGIN",
@@ -36,7 +54,6 @@ CORS(
     supports_credentials=True
 )
 
-app.config.from_object(Config)
 is_production = frontend_origin.startswith("https://")
 
 app.config.update(
@@ -85,14 +102,20 @@ def login_required(func):
 
 @app.route("/auth/signup", methods=["POST"])
 def signup():
-    data = request.get_json()
+    data = request.get_json(silent=True)
 
     if not isinstance(data, dict):
         return jsonify({"error": "Invalid JSON data"}), 400
 
-    name = data.get("name", "").strip()
-    email = data.get("email", "").strip().lower()
-    password = data.get("password", "")
+    name = data.get("name")
+    email = data.get("email")
+    password = data.get("password")
+
+    if not all(isinstance(x, str) for x in [name, email, password]):
+        return jsonify({"error": "Invalid signup details"}), 400
+
+    name = name.strip()
+    email = email.strip().lower()
 
     if not name or not email or not password:
         return jsonify({"error": "All fields are required"}), 400
@@ -104,25 +127,114 @@ def signup():
         return jsonify({"error": "Enter a valid email"}), 400
 
     if len(password) < 8:
-        return jsonify({
-            "error": "Password must be at least 8 characters"
-        }), 400
+        return jsonify({"error": "Password must be at least 8 characters"}), 400
 
     if models.User.query.filter_by(email=email).first():
         return jsonify({"error": "Email already registered"}), 409
 
-    new_user = models.User(
+    pending = models.SignupOTP.query.filter_by(email=email).first()
+
+    if pending:
+        now = datetime.now(timezone.utc)
+
+        if pending.created_at and (now - pending.created_at).total_seconds() < 60:
+            return jsonify({
+                "error": "Please wait before requesting another OTP."
+            }), 429
+
+        db.session.delete(pending)
+        db.session.flush()
+
+    otp = str(secrets.randbelow(900000) + 100000)
+
+    pending = models.SignupOTP(
         name=name,
         email=email,
-        password_hash=generate_password_hash(password)
+        password_hash=generate_password_hash(password),
+        otp_hash=generate_password_hash(otp),
+        expires_at=datetime.now(timezone.utc) + timedelta(minutes=5),
+        attempts=0
+    )
+
+    try:
+        db.session.add(pending)
+        db.session.commit()
+
+        msg = Message(
+            subject="Expense Tracker - Signup OTP",
+            recipients=[email],
+            body=f"Your signup OTP is {otp}. It is valid for 5 minutes."
+        )
+
+        mail.send(msg)
+
+        return jsonify({
+            "message": "OTP sent to your email. Please verify it."
+        }), 200
+
+    except Exception:
+        db.session.rollback()
+        app.logger.exception("Signup OTP sending failed")
+        return jsonify({"error": "Could not send OTP. Please try again."}), 500
+
+@app.route("/auth/verify-otp", methods=["POST"])
+def verify_signup_otp():
+    data = request.get_json(silent=True)
+
+    if not isinstance(data, dict):
+        return jsonify({"error": "Invalid JSON data"}), 400
+
+    email = data.get("email")
+    otp = data.get("otp")
+
+    if not isinstance(email, str) or not isinstance(otp, str):
+        return jsonify({"error": "Email and OTP are required"}), 400
+
+    email = email.strip().lower()
+    otp = otp.strip()
+
+    if len(otp) != 6 or not otp.isdigit():
+        return jsonify({"error": "Invalid OTP"}), 400
+
+    pending = models.SignupOTP.query.filter_by(email=email).first()
+
+    if not pending:
+        return jsonify({"error": "OTP not found. Please signup again."}), 404
+
+    now = datetime.now(timezone.utc)
+
+    if pending.expires_at <= now:
+        db.session.delete(pending)
+        db.session.commit()
+        return jsonify({"error": "OTP expired. Please signup again."}), 400
+
+    if pending.attempts >= 5:
+        db.session.delete(pending)
+        db.session.commit()
+        return jsonify({"error": "Too many attempts. Please signup again."}), 429
+
+    if not check_password_hash(pending.otp_hash, otp):
+        pending.attempts += 1
+
+        if pending.attempts >= 5:
+            db.session.delete(pending)
+
+        db.session.commit()
+        return jsonify({"error": "Incorrect OTP"}), 400
+
+    new_user = models.User(
+        name=pending.name,
+        email=pending.email,
+        password_hash=pending.password_hash
     )
 
     try:
         db.session.add(new_user)
+        db.session.delete(pending)
         db.session.commit()
 
         return jsonify({
-            "message": "Account created successfully!"
+            "message": "Email verified! Account created successfully."
         }), 201
 
     except IntegrityError:
@@ -131,8 +243,8 @@ def signup():
 
     except Exception:
         db.session.rollback()
-        app.logger.exception("Signup failed")
-        return jsonify({"error": "Could not create account"}), 500
+        app.logger.exception("OTP verification failed")
+        return jsonify({"error": "Could not verify OTP"}), 500
     
 
 @app.route("/auth/login", methods=["POST"])
@@ -365,6 +477,7 @@ def get_transactions():
     ])
 
 
+
 @app.route("/transactions/<int:transaction_id>", methods=["PUT"])
 @login_required
 def update_transaction(transaction_id):
@@ -378,26 +491,11 @@ def update_transaction(transaction_id):
     if not isinstance(data, dict):
         return jsonify({"error": "Invalid JSON data"}), 400
 
-    new_amount = transaction.amount
-    new_type = transaction.type
-
-    if "amount" in data:
-        if isinstance(data["amount"], bool):
-            return jsonify({"error": "Invalid amount"}), 400
-
-        try:
-            new_amount = float(data["amount"])
-        except (ValueError, TypeError):
-            return jsonify({"error": "Amount must be a valid number"}), 400
-
-        if not math.isfinite(new_amount) or new_amount <= 0:
-            return jsonify({"error": "Amount must be greater than zero"}), 400
-
-    if "type" in data:
-        new_type = data["type"]
-
-        if new_type not in ["income", "expense"]:
-            return jsonify({"error": "Invalid transaction type"}), 400
+    # Amount, type and date cannot be changed.
+    if any(field in data for field in ["amount", "type", "date"]):
+        return jsonify({
+            "error": "Amount, type and date cannot be changed."
+        }), 400
 
     if "category" in data:
         category = data["category"]
@@ -405,26 +503,21 @@ def update_transaction(transaction_id):
         if not isinstance(category, str) or not category.strip():
             return jsonify({"error": "Category cannot be empty"}), 400
 
-        if new_type == "expense":
+        if transaction.type == "expense":
             allowed_categories = [
-                "Food",
-                "Travel",
-                "Shopping",
-                "Bills",
-                "Other"
+                "Food", "Travel", "Shopping", "Bills", "Other"
             ]
         else:
             allowed_categories = [
-                "Salary",
-                "Pocket Money",
-                "Gift",
-                "Other Income"
+                "Salary", "Pocket Money", "Gift", "Other Income"
             ]
 
         if category.strip() not in allowed_categories:
             return jsonify({
-                "error": "This category is not allowed for this transaction type."
+                "error": "This category is not allowed."
             }), 400
+
+        transaction.category = category.strip()
 
     if "description" in data:
         description = data["description"]
@@ -436,27 +529,21 @@ def update_transaction(transaction_id):
             return jsonify({
                 "error": "Description cannot exceed 255 characters"
             }), 400
-    
+
+        transaction.description = description.strip()
+
     try:
-        transaction.amount = new_amount
-        transaction.type = new_type
-
-        if "category" in data:
-            transaction.category = category.strip()
-
-        if "description" in data:
-            transaction.description = description.strip()
-
         db.session.commit()
 
         return jsonify({
             "message": "Transaction updated successfully!"
-        })
+        }), 200
 
     except Exception:
         db.session.rollback()
+        app.logger.exception("Transaction update failed")
         return jsonify({"error": "Could not update transaction"}), 500
-    
+
 
 @app.route("/transactions/<int:transaction_id>", methods=["DELETE"])
 @login_required
