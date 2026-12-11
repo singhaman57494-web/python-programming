@@ -4,6 +4,8 @@ const API_URL =
         ? "http://127.0.0.1:5000"
         : "https://python-programming-1-8ew8.onrender.com";
 
+document.body.style.display = "none";
+
 function showNotification(status, message) {
     window.location.href =
         `notification.html?type=result&status=${encodeURIComponent(status)}&message=${encodeURIComponent(message)}`;
@@ -515,21 +517,29 @@ if (logoutButton) {
 }
 
 async function checkLogin() {
+
+    if (sessionStorage.getItem("expense_tracker_tab") !== "active") {
+        window.location.replace("login.html");
+        return;
+    }
+
     try {
         const response = await fetch(`${API_URL}/auth/me`, {
             credentials: "include"
         });
 
         if (!response.ok) {
-            window.location.href = "login.html";
+            sessionStorage.removeItem("expense_tracker_tab");
+            window.location.replace("login.html");
+            return;
         }
 
+        document.body.style.display = "block";
+
     } catch (error) {
-        console.error("Login verification failed:", error);
-        window.location.href = "login.html";
+        window.location.replace("login.html");
     }
 }
-
 
 exportCsvLink.addEventListener("click", function (event) {
     event.preventDefault();

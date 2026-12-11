@@ -39,6 +39,8 @@
                 ? "http://127.0.0.1:5000"
                 : "https://python-programming-1-8ew8.onrender.com";
 
+        sessionStorage.setItem("expense_tracker_tab", "active");
+
         document.getElementById("login-form").addEventListener("submit", async function (event) {
             event.preventDefault();
 
@@ -61,9 +63,8 @@
                 message.textContent = result.message || result.error;
                 message.style.color = response.ok ? "green" : "red";
                 if (response.ok) {
-                    setTimeout(() => {
-                        window.location.href = "index.html";
-                    }, 1000);
+                    sessionStorage.setItem("expense_tracker_tab", "active");
+                    window.location.replace("index.html");
                 }
 
             } catch (error) {

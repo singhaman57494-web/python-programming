@@ -34,8 +34,16 @@ CORS(
 )
 
 app.config.from_object(Config)
-
 is_production = frontend_origin.startswith("https://")
+
+app.config.update(
+    SESSION_COOKIE_HTTPONLY=True,
+    SESSION_COOKIE_SECURE=is_production,
+    SESSION_COOKIE_SAMESITE="Lax",
+    SESSION_PERMANENT=False,
+    PERMANENT_SESSION_LIFETIME=0
+)
+
 
 app.config.update(
     SESSION_COOKIE_HTTPONLY=True,
@@ -139,7 +147,7 @@ def login():
 
     session.clear()
     session["user_id"] = user.id
-    session.permanent = True
+    session.permanent = False
 
     return jsonify({
         "message": "Login successful!",
