@@ -28,6 +28,9 @@ CORS(
         },
         r"/auth/.*": {
             "origins": frontend_origin
+        },
+        r"/budget.*": {
+            "origins": frontend_origin
         }
     },
     supports_credentials=True
@@ -62,6 +65,11 @@ with app.app_context():
         ALTER TABLE transactions
         ADD COLUMN IF NOT EXISTS user_id INTEGER
         REFERENCES users(id)
+    """))
+
+    db.session.execute(text("""
+        ALTER TABLE users
+        ADD COLUMN IF NOT EXISTS monthly_budget FLOAT
     """))
     db.session.commit()
 
@@ -285,6 +293,53 @@ def current_user():
             "email": user.email
         }
     }), 200
+
+
+@app.route("/budget", methods=["GET"])
+@login_required
+def get_budget():
+    user_id = session.get("user_id")
+    user = db.session.get(models.User, user_id)
+
+    return jsonify({
+        "monthly_budget": user.monthly_budget
+    }), 200
+
+
+@app.route("/budget", methods=["POST"])
+@login_required
+def set_budget():
+    user_id = session.get("user_id")
+    user = db.session.get(models.User, user_id)
+
+    if user.monthly_budget is not None:
+        return jsonify({
+            "error": "Monthly budget can only be set once."
+        }), 409
+
+    data = request.get_json()
+
+    if not isinstance(data, dict):
+        return jsonify({"error": "Invalid data"}), 400
+
+    budget = data.get("monthly_budget")
+
+    try:
+        budget = float(budget)
+    except (TypeError, ValueError):
+        return jsonify({"error": "Invalid budget amount"}), 400
+
+    if not math.isfinite(budget) or budget <= 0:
+        return jsonify({"error": "Budget must be greater than zero"}), 400
+
+    user.monthly_budget = budget
+    db.session.commit()
+
+    return jsonify({
+        "message": "Budget saved successfully!",
+        "monthly_budget": user.monthly_budget
+    }), 200
+
 
 @app.route("/transactions", methods=["GET"])
 @login_required
