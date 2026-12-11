@@ -46,3 +46,27 @@ class SignupOTP(db.Model):
         db.DateTime(timezone=True),
         default=lambda: datetime.now(timezone.utc)
     )
+
+class PasswordResetOTP(db.Model):
+    __tablename__ = "password_reset_otps"
+
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(
+        db.Integer,
+        db.ForeignKey("users.id"),
+        nullable=False,
+        unique=True
+    )
+    otp_hash = db.Column(db.String(255), nullable=False)
+    expires_at = db.Column(db.DateTime(timezone=True), nullable=False)
+    attempts = db.Column(db.Integer, default=0, nullable=False)
+    created_at = db.Column(
+        db.DateTime(timezone=True),
+        default=lambda: datetime.now(timezone.utc)
+    )
+    reset_token_hash = db.Column(db.String(255), nullable=True)
+
+    reset_token_expires_at = db.Column(
+        db.DateTime(timezone=True),
+        nullable=True
+    )

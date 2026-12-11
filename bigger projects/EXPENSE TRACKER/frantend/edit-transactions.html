@@ -165,6 +165,7 @@
                 }
 
                 amountInput.value = transaction.amount;
+                amountInput.disabled = true;
 
                 const expenseCategories = [
                     "Food",
@@ -207,13 +208,7 @@
         form.addEventListener("submit", async function (event) {
             event.preventDefault();
 
-            const amount = Number(amountInput.value);
             const category = categoryInput.value.trim();
-
-            if (!Number.isFinite(amount) || amount <= 0) {
-                message.textContent = "Please enter a valid amount.";
-                return;
-            }
 
             if (!category) {
                 message.textContent = "Please enter a valid category.";
@@ -230,7 +225,6 @@
                             "Content-Type": "application/json"
                         },
                         body: JSON.stringify({
-                            amount: amount,
                             category: category
                         })
                     }

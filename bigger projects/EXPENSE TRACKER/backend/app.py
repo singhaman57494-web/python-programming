@@ -88,6 +88,16 @@ with app.app_context():
         ALTER TABLE users
         ADD COLUMN IF NOT EXISTS monthly_budget FLOAT
     """))
+
+    db.session.execute(text("""
+        ALTER TABLE password_reset_otps
+        ADD COLUMN IF NOT EXISTS reset_token_hash VARCHAR(255)
+    """))
+
+    db.session.execute(text("""
+        ALTER TABLE password_reset_otps
+        ADD COLUMN IF NOT EXISTS reset_token_expires_at TIMESTAMPTZ
+    """))
     db.session.commit()
 
 def login_required(func):
@@ -245,7 +255,197 @@ def verify_signup_otp():
         db.session.rollback()
         app.logger.exception("OTP verification failed")
         return jsonify({"error": "Could not verify OTP"}), 500
-    
+
+@app.route("/auth/forgot-password", methods=["POST"])
+def forgot_password():
+    data = request.get_json(silent=True)
+
+    if not isinstance(data, dict):
+        return jsonify({"error": "Invalid data"}), 400
+
+    email = data.get("email")
+
+    if not isinstance(email, str) or not email.strip():
+        return jsonify({"error": "Email is required"}), 400
+
+    email = email.strip().lower()
+
+    user = models.User.query.filter_by(email=email).first()
+
+    # Same response whether the account exists or not
+
+    if not user:
+        return jsonify({
+            "message": "If the account exists, a reset OTP will be sent."
+        }), 200
+
+    now = datetime.now(timezone.utc)
+
+    pending = models.PasswordResetOTP.query.filter_by(
+        user_id=user.id
+    ).first()
+
+    if pending:
+        if (now - pending.created_at).total_seconds() < 60:
+            return jsonify({
+                "error": "Please wait before requesting another OTP."
+            }), 429
+
+        db.session.delete(pending)
+        db.session.flush()
+
+    otp = str(secrets.randbelow(900000) + 100000)
+
+    reset_otp = models.PasswordResetOTP(
+        user_id=user.id,
+        otp_hash=generate_password_hash(otp),
+        expires_at=now + timedelta(minutes=5),
+        attempts=0
+    )
+
+    try:
+        db.session.add(reset_otp)
+        db.session.commit()
+
+        msg = Message(
+            subject="Expense Tracker - Password Reset OTP",
+            recipients=[user.email],
+            body=f"Your password reset OTP is {otp}. It is valid for 5 minutes."
+        )
+
+        mail.send(msg)
+
+        return jsonify({
+            "message": "If the account exists, a reset OTP will be sent."
+        }), 200
+
+    except Exception:
+        db.session.rollback()
+        app.logger.exception("Password reset OTP failed")
+        return jsonify({
+            "error": "Could not process request. Please try again."
+        }), 500
+
+
+@app.route("/auth/verify-reset-otp", methods=["POST"])
+def verify_reset_otp():
+    data = request.get_json(silent=True)
+
+    if not isinstance(data, dict):
+        return jsonify({"error": "Invalid data"}), 400
+
+    email = data.get("email")
+    otp = data.get("otp")
+
+    if not isinstance(email, str) or not isinstance(otp, str):
+        return jsonify({"error": "Email and OTP are required"}), 400
+
+    email = email.strip().lower()
+    otp = otp.strip()
+
+    if len(otp) != 6 or not otp.isdigit():
+        return jsonify({"error": "Invalid OTP"}), 400
+
+    user = models.User.query.filter_by(email=email).first()
+
+    if not user:
+        return jsonify({"error": "Invalid or expired OTP"}), 400
+
+    pending = models.PasswordResetOTP.query.filter_by(
+        user_id=user.id
+    ).first()
+
+    if not pending:
+        return jsonify({"error": "Invalid or expired OTP"}), 400
+
+    now = datetime.now(timezone.utc)
+
+    if pending.expires_at <= now:
+        db.session.delete(pending)
+        db.session.commit()
+        return jsonify({"error": "OTP expired. Request a new one."}), 400
+
+    if pending.attempts >= 5:
+        db.session.delete(pending)
+        db.session.commit()
+        return jsonify({"error": "Too many attempts. Request a new OTP."}), 429
+
+    if pending.reset_token_hash is not None:
+        return jsonify({"error": "OTP already verified. Continue password reset."}), 400
+
+    if not check_password_hash(pending.otp_hash, otp):
+        pending.attempts += 1
+
+        if pending.attempts >= 5:
+            db.session.delete(pending)
+
+        db.session.commit()
+        return jsonify({"error": "Incorrect OTP"}), 400
+
+    reset_token = secrets.token_urlsafe(32)
+
+    pending.reset_token_hash = generate_password_hash(reset_token)
+    pending.reset_token_expires_at = now + timedelta(minutes=10)
+
+    db.session.commit()
+
+    return jsonify({
+        "message": "OTP verified successfully!",
+        "reset_token": reset_token
+    }), 200
+
+
+@app.route("/auth/reset-password", methods=["POST"])
+def reset_password():
+    data = request.get_json(silent=True)
+
+    if not isinstance(data, dict):
+        return jsonify({"error": "Invalid data"}), 400
+
+    email = data.get("email")
+    reset_token = data.get("reset_token")
+    new_password = data.get("new_password")
+
+    if not all(isinstance(value, str) for value in [email, reset_token, new_password]):
+        return jsonify({"error": "All fields are required"}), 400
+
+    email = email.strip().lower()
+
+    if len(new_password) < 8:
+        return jsonify({"error": "Password must be at least 8 characters"}), 400
+
+    user = models.User.query.filter_by(email=email).first()
+
+    if not user:
+        return jsonify({"error": "Invalid or expired reset token"}), 400
+
+    pending = models.PasswordResetOTP.query.filter_by(
+        user_id=user.id
+    ).first()
+
+    if not pending or not pending.reset_token_hash:
+        return jsonify({"error": "Invalid or expired reset token"}), 400
+
+    now = datetime.now(timezone.utc)
+
+    if (
+        not pending.reset_token_expires_at
+        or pending.reset_token_expires_at <= now
+    ):
+        db.session.delete(pending)
+        db.session.commit()
+        return jsonify({"error": "Reset token expired. Request a new OTP."}), 400
+
+    if not check_password_hash(pending.reset_token_hash, reset_token):
+        return jsonify({"error": "Invalid reset token"}), 400
+
+    user.password_hash = generate_password_hash(new_password)
+
+    db.session.delete(pending)
+    db.session.commit()
+
+    return jsonify({"message": "Password reset successfully!"}), 200
+
 
 @app.route("/auth/login", methods=["POST"])
 def login():
