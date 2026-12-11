@@ -402,18 +402,22 @@ header h1 {
 
 /* Navbar Styling */
 
+
 .navbar {
     display: flex;
     justify-content: space-between;
+    position: relative;
     align-items: center;
     flex-wrap: wrap;
+    width: 100%;
+    box-sizing: border-box;
     gap: 25px;
-    padding: 15px 20px;
-    margin-bottom: 30px;
+    padding: 12px 50px;
     background: #1e293b;
-    border-radius: 5px;
-    box-shadow: 0 4px 15px #ffffff(0, 0, 0, 0.12);
+    border-radius: 0;
+    box-shadow: 0 4px 15px rgba(0, 0, 0, 0.12);
 }
+
 
 .nav-logo h2 {
     margin: 0;
@@ -532,7 +536,7 @@ header h1 {
     .nav-links li:last-child {
         margin-left: 0;
     }
-    
+
     /* Monthly budget responsive */
     .budget-section {
         width: 100%;
@@ -718,3 +722,4 @@ header h1 {
 #signup-form button:hover {
     background: #1e293b;
 }
+

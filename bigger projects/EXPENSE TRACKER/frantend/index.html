@@ -113,40 +113,48 @@
             </form>
         </section>
 
-        <section class="transactions" id="transactions">
-            <h2>Recent Transactions</h2>
 
-            <p id="loadingMessage"></p>
+        <div id="activity-sections" style="display: none;">
 
-            <label for="search-transaction">Search Transactions:</label>
-            <input type="text" id="search-transaction" placeholder="Search Food, Travel, Shopping...">
-            <label for="filter-category">Filter Transactions:</label>
-            <select id="filter-category">
-                <option value="All">All Transactions</option>
-                <option value="Food">Food</option>
-                <option value="Travel">Travel</option>
-                <option value="Shopping">Shopping</option>
-                <option value="Bills">Bills</option>
-                <option value="Salary">Salary</option>
-                <option value="Pocket Money">Pocket Money</option>
-                <option value="Gift">Gift</option>
-                <option value="Other Income">Other Income</option>
-                <option value="Other">Other</option>
-            </select>
+            <section class="transactions" id="transactions">
+                <h2>Recent Transactions</h2>
 
-            <div id="transaction-list"></div>
-        </section>
-        <section class="charts-container" id="reports">
-            <div class="chart-section">
-                <h2>Income by Category</h2>
-                <canvas id="income-chart"></canvas>
-            </div>
+                <p id="loadingMessage"></p>
 
-            <div class="chart-section">
-                <h2>Expenses by Category</h2>
-                <canvas id="expense-chart"></canvas>
-            </div>
-        </section>
+                <label for="search-transaction">Search Transactions:</label>
+                <input type="text" id="search-transaction" placeholder="Search Food, Travel, Shopping...">
+
+                <label for="filter-category">Filter Transactions:</label>
+                <select id="filter-category">
+                    <option value="All">All Transactions</option>
+                    <option value="Food">Food</option>
+                    <option value="Travel">Travel</option>
+                    <option value="Shopping">Shopping</option>
+                    <option value="Bills">Bills</option>
+                    <option value="Salary">Salary</option>
+                    <option value="Pocket Money">Pocket Money</option>
+                    <option value="Gift">Gift</option>
+                    <option value="Other Income">Other Income</option>
+                    <option value="Other">Other</option>
+                </select>
+
+                <div id="transaction-list"></div>
+            </section>
+
+            <section class="charts-container" id="reports">
+                <div class="chart-section">
+                    <h2>Income by Category</h2>
+                    <canvas id="income-chart"></canvas>
+                </div>
+
+                <div class="chart-section">
+                    <h2>Expenses by Category</h2>
+                    <canvas id="expense-chart"></canvas>
+                </div>
+            </section>
+
+        </div>
+
 
     </main>
     <footer class="footer">

@@ -13,7 +13,7 @@ function showNotification(status, message) {
 
 let transactions = [];
 
-let monthlyBudget = Number(localStorage.getItem("monthlyBudget")) || 0;
+let monthlyBudget = 0;
 
 let totalIncome = 0;
 
@@ -85,6 +85,13 @@ async function loadTransactions() {
 
         transactions = databaseTransactions;
 
+        const activitySections = document.getElementById("activity-sections");
+
+        if (activitySections) {
+            activitySections.style.display =
+                transactions.length > 0 ? "block" : "none";
+        }
+
         totalIncome = transactions
             .filter(item => item.type === "income")
             .reduce((total, item) => total + Number(item.amount), 0);
@@ -109,6 +116,42 @@ async function loadTransactions() {
             "Unable to load transactions. Please check your backend connection and refresh.";
     }
 }
+
+
+async function loadUserBudget() {
+    try {
+        const response = await fetch(`${API_URL}/budget`, {
+            method: "GET",
+            credentials: "include"
+        });
+
+        if (!response.ok) {
+            console.error("Unable to load budget");
+            return;
+        }
+
+        const data = await response.json();
+
+        if (data.monthly_budget !== null) {
+            monthlyBudget = Number(data.monthly_budget);
+
+            budgetInput.value = "";
+            budgetInput.disabled = true;
+            setBudgetButton.disabled = true;
+        } else {
+            monthlyBudget = 0;
+
+            budgetInput.disabled = false;
+            setBudgetButton.disabled = false;
+        }
+
+        updateBudget();
+
+    } catch (error) {
+        console.error("Budget loading error:", error);
+    }
+}
+
 
 //                 Updates the dashboard income, expenses, and available balance.
 
@@ -425,7 +468,8 @@ function updateIncomeChart() {
 
 //                 Saves the monthly budget entered by the user.
 
-setBudgetButton.addEventListener("click", function () {
+
+setBudgetButton.addEventListener("click", async function () {
     const budget = Number(budgetInput.value);
 
     if (!Number.isFinite(budget) || budget <= 0) {
@@ -433,12 +477,39 @@ setBudgetButton.addEventListener("click", function () {
         return;
     }
 
-    monthlyBudget = budget;
+    try {
+        const response = await fetch(`${API_URL}/budget`, {
+            method: "POST",
+            credentials: "include",
+            headers: {
+                "Content-Type": "application/json"
+            },
+            body: JSON.stringify({
+                monthly_budget: budget
+            })
+        });
 
-    localStorage.setItem("monthlyBudget", monthlyBudget);
+        const data = await response.json();
 
-    updateBudget();
-    budgetInput.value = "";
+        if (!response.ok) {
+            showNotification("error", data.error || "Unable to save budget.");
+            return;
+        }
+
+        monthlyBudget = Number(data.monthly_budget);
+
+        budgetInput.disabled = true;
+        setBudgetButton.disabled = true;
+
+        updateBudget();
+        budgetInput.value = "";
+
+        showNotification("success", "Monthly budget saved successfully!");
+
+    } catch (error) {
+        console.error("Budget save error:", error);
+        showNotification("error", error.message);
+    }
 });
 
 // Calculates monthly expenses and updates the budget details.
@@ -491,7 +562,6 @@ function getMonthlyExpenses() {
         }, 0);
 }
 
-loadTransactions();
 
 const logoutButton = document.getElementById("logout-btn");
 
@@ -602,5 +672,8 @@ exportCsvLink.addEventListener("click", function (event) {
 
     showNotification("success", "CSV exported successfully!");
 });
+
+loadTransactions();
+loadUserBudget();
 
 checkLogin();
