@@ -29,13 +29,6 @@
 
             <button type="submit">Create Account</button>
         </form>
-        <div id="otp-section" style="display: none;">
-            <label for="signup-otp">Enter Email OTP</label>
-            <input type="text" id="signup-otp" placeholder="• • • • • •" maxlength="6" inputmode="numeric"
-                pattern="[0-9]{6}" autocomplete="one-time-code">
-
-            <button type="button" id="verify-otp-btn">Verify OTP</button>
-        </div>
 
         <p id="signup-message"></p>
 
@@ -51,6 +44,7 @@
                 window.location.hostname === "127.0.0.1"
                 ? "http://127.0.0.1:5000"
                 : "https://python-programming-1-8ew8.onrender.com";
+
 
         document.getElementById("signup-form").addEventListener("submit", async function (event) {
             event.preventDefault();
@@ -83,52 +77,18 @@
                 message.style.color = response.ok ? "green" : "red";
 
                 if (response.ok) {
-                    document.getElementById("signup-form").style.display = "none";
-                    document.getElementById("otp-section").style.display = "block";
-                }
-            } catch (error) {
-                console.error("Signup error:", error);
-                message.textContent = "Unable to connect to server. Please try again.";
-                message.style.color = "red";
-            }
-        });
-        document.getElementById("verify-otp-btn").addEventListener("click", async function () {
-            const email = document.getElementById("signup-email").value.trim();
-            const otp = document.getElementById("signup-otp").value.trim();
-            const message = document.getElementById("signup-message");
-
-            if (!/^\d{6}$/.test(otp)) {
-                message.textContent = "Please enter a valid 6-digit OTP.";
-                message.style.color = "red";
-                return;
-            }
-
-            try {
-                const response = await fetch(`${API_URL}/auth/verify-otp`, {
-                    method: "POST",
-                    credentials: "include",
-                    headers: {
-                        "Content-Type": "application/json"
-                    },
-                    body: JSON.stringify({ email, otp })
-                });
-
-                const result = await response.json();
-
-                message.textContent = result.message || result.error;
-                message.style.color = response.ok ? "green" : "red";
-
-                if (response.ok) {
                     setTimeout(() => {
                         window.location.href = "login.html";
                     }, 1500);
                 }
 
             } catch (error) {
-                message.textContent = "Unable to verify OTP. Please try again.";
+                console.error("Signup error:", error);
+                message.textContent = "Unable to connect to server. Please try again.";
                 message.style.color = "red";
             }
         });
+
     </script>
 
 </body>
