@@ -111,6 +111,7 @@ def login_required(func):
     return wrapper
 
 
+
 @app.route("/auth/signup", methods=["POST"])
 def signup():
     data = request.get_json(silent=True)
@@ -143,66 +144,29 @@ def signup():
     if models.User.query.filter_by(email=email).first():
         return jsonify({"error": "Email already registered"}), 409
 
-    otp = str(secrets.randbelow(900000) + 100000)
-    now = datetime.now(timezone.utc)
-
-    pending = models.SignupOTP.query.filter_by(email=email).first()
-
     try:
-        if pending:
-            pending.name = name
-            pending.password_hash = generate_password_hash(password)
-            pending.otp_hash = generate_password_hash(otp)
-            pending.expires_at = now + timedelta(minutes=5)
-            pending.attempts = 0
-            pending.created_at = now
-        else:
-            pending = models.SignupOTP(
-                name=name,
-                email=email,
-                password_hash=generate_password_hash(password),
-                otp_hash=generate_password_hash(otp),
-                expires_at=now + timedelta(minutes=5),
-                attempts=0
-            )
-            db.session.add(pending)
-
-        # Save pending OTP before sending email
-        db.session.commit()
-
-        msg = Message(
-            subject="Expense Tracker - Signup OTP",
-            recipients=[email],
-            body=f"Your signup OTP is {otp}. It is valid for 5 minutes."
+        new_user = models.User(
+            name=name,
+            email=email,
+            password_hash=generate_password_hash(password)
         )
 
-        mail.send(msg)
+        db.session.add(new_user)
+        db.session.commit()
 
         return jsonify({
-            "message": "OTP sent to your email. Please verify it."
-        }), 200
+            "message": "Account created successfully! Please login."
+        }), 201
+
+    except IntegrityError:
+        db.session.rollback()
+        return jsonify({"error": "Email already registered"}), 409
 
     except Exception:
         db.session.rollback()
+        app.logger.exception("Signup failed")
+        return jsonify({"error": "Could not create account"}), 500
 
-        app.logger.exception("Signup OTP sending failed")
-
-        # Remove pending record if email delivery fails
-        try:
-            failed_pending = models.SignupOTP.query.filter_by(
-                email=email
-            ).first()
-
-            if failed_pending:
-                db.session.delete(failed_pending)
-                db.session.commit()
-        except Exception:
-            db.session.rollback()
-            app.logger.exception("Failed to clean up pending signup OTP")
-
-        return jsonify({
-            "error": "Could not send OTP. Please try again."
-        }), 500
 
 @app.route("/auth/verify-otp", methods=["POST"])
 def verify_signup_otp():
