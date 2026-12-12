@@ -111,8 +111,6 @@ def login_required(func):
 
     return wrapper
 
-
-
 @app.route("/auth/signup", methods=["POST"])
 def signup():
     data = request.get_json(silent=True)
@@ -145,28 +143,53 @@ def signup():
     if models.User.query.filter_by(email=email).first():
         return jsonify({"error": "Email already registered"}), 409
 
-    try:
-        new_user = models.User(
-            name=name,
-            email=email,
-            password_hash=generate_password_hash(password)
-        )
+    now = datetime.now(timezone.utc)
 
-        db.session.add(new_user)
+    pending = models.SignupOTP.query.filter_by(email=email).first()
+
+    if pending:
+        if (now - pending.created_at).total_seconds() < 60:
+            return jsonify({
+                "error": "Please wait before requesting another OTP."
+            }), 429
+
+        db.session.delete(pending)
+        db.session.flush()
+
+    otp = str(secrets.randbelow(900000) + 100000)
+
+    pending = models.SignupOTP(
+        name=name,
+        email=email,
+        password_hash=generate_password_hash(password),
+        otp_hash=generate_password_hash(otp),
+        expires_at=now + timedelta(minutes=5),
+        attempts=0
+    )
+
+    try:
+        db.session.add(pending)
         db.session.commit()
 
-        return jsonify({
-            "message": "Account created successfully! Please login."
-        }), 201
+        resend.api_key = os.getenv("RESEND_API_KEY")
 
-    except IntegrityError:
-        db.session.rollback()
-        return jsonify({"error": "Email already registered"}), 409
+        resend.Emails.send({
+            "from": "Expense Tracker <onboarding@resend.dev>",
+            "to": [email],
+            "subject": "Expense Tracker - Signup Verification OTP",
+            "text": f"Your signup OTP is {otp}. It is valid for 5 minutes."
+        })
+
+        return jsonify({
+            "message": "OTP sent successfully! Please verify your email."
+        }), 200
 
     except Exception:
         db.session.rollback()
-        app.logger.exception("Signup failed")
-        return jsonify({"error": "Could not create account"}), 500
+        app.logger.exception("Signup OTP sending failed")
+        return jsonify({
+            "error": "Could not send verification OTP. Please try again."
+        }), 500
 
 
 @app.route("/auth/verify-otp", methods=["POST"])
@@ -225,7 +248,10 @@ def verify_signup_otp():
         db.session.delete(pending)
         db.session.commit()
 
-        
+        return jsonify({
+            "message": "Email verified! Account created successfully."
+        }), 201
+
     except IntegrityError:
         db.session.rollback()
         return jsonify({"error": "Email already registered"}), 409
@@ -234,6 +260,7 @@ def verify_signup_otp():
         db.session.rollback()
         app.logger.exception("OTP verification failed")
         return jsonify({"error": "Could not verify OTP"}), 500
+
 
 @app.route("/auth/forgot-password", methods=["POST"])
 def forgot_password():
