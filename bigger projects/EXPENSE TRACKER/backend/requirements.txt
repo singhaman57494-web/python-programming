@@ -5,3 +5,4 @@ gunicorn
 python-dotenv
 Flask-Cors
 psycopg[binary]
+Flask-Mail
