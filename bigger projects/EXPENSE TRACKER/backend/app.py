@@ -1,4 +1,5 @@
 import secrets
+import resend
 import os
 from flask_mail import Mail, Message
 from datetime import datetime, timedelta, timezone
@@ -224,10 +225,7 @@ def verify_signup_otp():
         db.session.delete(pending)
         db.session.commit()
 
-        return jsonify({
-            "message": "Email verified! Account created successfully."
-        }), 201
-
+        
     except IntegrityError:
         db.session.rollback()
         return jsonify({"error": "Email already registered"}), 409
@@ -288,14 +286,15 @@ def forgot_password():
         db.session.add(reset_otp)
         db.session.commit()
 
-        msg = Message(
-            subject="Expense Tracker - Password Reset OTP",
-            recipients=[user.email],
-            body=f"Your password reset OTP is {otp}. It is valid for 5 minutes."
-        )
-
-        mail.send(msg)
-
+        resend.api_key = os.getenv("RESEND_API_KEY")
+        
+        resend.Emails.send({
+            "from": "Expense Tracker <onboarding@resend.dev>",
+            "to": [user.email],
+            "subject": "Expense Tracker - Password Reset OTP",
+            "text": f"Your password reset OTP is {otp}. It is valid for 5 minutes."
+        })
+        
         return jsonify({
             "message": "If the account exists, a reset OTP will be sent."
         }), 200
