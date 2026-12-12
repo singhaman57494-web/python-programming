@@ -182,9 +182,9 @@ def signup():
             "message": "OTP sent to your email. Please verify it."
         }), 200
 
-    except Exception:
+    except Exception as e:
         db.session.rollback()
-        app.logger.exception("Signup OTP sending failed")
+        app.logger.exception("Signup OTP sending failed: %s", e)
         return jsonify({"error": "Could not send OTP. Please try again."}), 500
 
 @app.route("/auth/verify-otp", methods=["POST"])
