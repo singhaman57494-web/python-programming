@@ -15,3 +15,10 @@ class Config:
 
     if not SQLALCHEMY_DATABASE_URI:
         raise ValueError("DATABASE_URL is missing from .env")
+    SQLALCHEMY_ENGINE_OPTIONS = {
+        "pool_pre_ping": True,
+        "pool_recycle": 300,
+        "connect_args": {
+            "connect_timeout": 10
+        }
+    }
