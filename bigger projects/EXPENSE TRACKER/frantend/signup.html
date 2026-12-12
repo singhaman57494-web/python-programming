@@ -87,7 +87,8 @@
                     document.getElementById("otp-section").style.display = "block";
                 }
             } catch (error) {
-                message.textContent = "Unable to create your account. Please try again.";
+                console.error("Signup error:", error);
+                message.textContent = "Unable to connect to server. Please try again.";
                 message.style.color = "red";
             }
         });
