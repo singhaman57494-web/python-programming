@@ -111,6 +111,7 @@ def login_required(func):
 
     return wrapper
 
+
 @app.route("/auth/signup", methods=["POST"])
 def signup():
     data = request.get_json(silent=True)
@@ -143,113 +144,18 @@ def signup():
     if models.User.query.filter_by(email=email).first():
         return jsonify({"error": "Email already registered"}), 409
 
-    now = datetime.now(timezone.utc)
-
-    pending = models.SignupOTP.query.filter_by(email=email).first()
-
-    if pending:
-        if (now - pending.created_at).total_seconds() < 60:
-            return jsonify({
-                "error": "Please wait before requesting another OTP."
-            }), 429
-
-        db.session.delete(pending)
-        db.session.flush()
-
-    otp = str(secrets.randbelow(900000) + 100000)
-
-    pending = models.SignupOTP(
-        name=name,
-        email=email,
-        password_hash=generate_password_hash(password),
-        otp_hash=generate_password_hash(otp),
-        expires_at=now + timedelta(minutes=5),
-        attempts=0
-    )
-
     try:
-        db.session.add(pending)
-        db.session.commit()
+        new_user = models.User(
+            name=name,
+            email=email,
+            password_hash=generate_password_hash(password)
+        )
 
-        resend.api_key = os.getenv("RESEND_API_KEY")
-
-        resend.Emails.send({
-            "from": "Expense Tracker <onboarding@resend.dev>",
-            "to": [email],
-            "subject": "Expense Tracker - Signup Verification OTP",
-            "text": f"Your signup OTP is {otp}. It is valid for 5 minutes."
-        })
-
-        return jsonify({
-            "message": "OTP sent successfully! Please verify your email."
-        }), 200
-
-    except Exception:
-        db.session.rollback()
-        app.logger.exception("Signup OTP sending failed")
-        return jsonify({
-            "error": "Could not send verification OTP. Please try again."
-        }), 500
-
-
-@app.route("/auth/verify-otp", methods=["POST"])
-def verify_signup_otp():
-    data = request.get_json(silent=True)
-
-    if not isinstance(data, dict):
-        return jsonify({"error": "Invalid JSON data"}), 400
-
-    email = data.get("email")
-    otp = data.get("otp")
-
-    if not isinstance(email, str) or not isinstance(otp, str):
-        return jsonify({"error": "Email and OTP are required"}), 400
-
-    email = email.strip().lower()
-    otp = otp.strip()
-
-    if len(otp) != 6 or not otp.isdigit():
-        return jsonify({"error": "Invalid OTP"}), 400
-
-    pending = models.SignupOTP.query.filter_by(email=email).first()
-
-    if not pending:
-        return jsonify({"error": "OTP not found. Please signup again."}), 404
-
-    now = datetime.now(timezone.utc)
-
-    if pending.expires_at <= now:
-        db.session.delete(pending)
-        db.session.commit()
-        return jsonify({"error": "OTP expired. Please signup again."}), 400
-
-    if pending.attempts >= 5:
-        db.session.delete(pending)
-        db.session.commit()
-        return jsonify({"error": "Too many attempts. Please signup again."}), 429
-
-    if not check_password_hash(pending.otp_hash, otp):
-        pending.attempts += 1
-
-        if pending.attempts >= 5:
-            db.session.delete(pending)
-
-        db.session.commit()
-        return jsonify({"error": "Incorrect OTP"}), 400
-
-    new_user = models.User(
-        name=pending.name,
-        email=pending.email,
-        password_hash=pending.password_hash
-    )
-
-    try:
         db.session.add(new_user)
-        db.session.delete(pending)
         db.session.commit()
 
         return jsonify({
-            "message": "Email verified! Account created successfully."
+            "message": "Account created successfully! Please login."
         }), 201
 
     except IntegrityError:
@@ -258,8 +164,8 @@ def verify_signup_otp():
 
     except Exception:
         db.session.rollback()
-        app.logger.exception("OTP verification failed")
-        return jsonify({"error": "Could not verify OTP"}), 500
+        app.logger.exception("Signup failed")
+        return jsonify({"error": "Could not create account. Please try again."}), 500
 
 
 @app.route("/auth/forgot-password", methods=["POST"])
